@@ -12,14 +12,35 @@ typedef struct pd_context_t {
     char* last_error;
 } pd_context_t;
 
+// Workaround for SDL issue where first call to SDL_WaitAndAcquireGPUSwapchainTexture()
+// after returning from the background in Android fails.
+static int errors_to_ignore;
+static bool foreground = true;
+
+static bool process_event(void* user_data, SDL_Event* event) {
+    (void)user_data;
+
+    switch (event->type) {
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+            foreground = true;
+            break;
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+            errors_to_ignore = 2;
+            foreground = false;
+            break;
+        case SDL_EVENT_TERMINATING:
+            foreground = false;
+            break;
+    }
+
+    return true;
+}
+
 PD_API pd_context_t* pd_init(const pd_config_t* config) {
     SDL_PropertiesID props = 0;
 
     pd_context_t* context = PD_CALLOC(1, sizeof(*context));
 
-    SDL_SetHint(
-        SDL_HINT_ANDROID_ALLOW_RECREATE_ACTIVITY,
-        "1");
     PD_CHECKED_SDL_CALL(SDL_InitSubSystem, PD_SDL_SUBSYSTEMS);
 
     props = SDL_CreateProperties();
@@ -79,6 +100,8 @@ PD_API pd_context_t* pd_init(const pd_config_t* config) {
     context->fractional_performance_counter_to_double = 1.0 / (double)context->performance_counter_frequency;
     context->initial_performance_counter = context->last_performance_counter = SDL_GetPerformanceCounter();
 
+    SDL_AddEventWatch(process_event, NULL);
+
     return context;
 
     error:
@@ -129,6 +152,11 @@ PD_API void pd_set_clear_color(pd_context_t* context, const vkm_vec4* color) {
 PD_API bool pd_render(pd_context_t* context) {
     SDL_GPUCommandBuffer* command_buffer = NULL;
 
+    if (!foreground) {
+        errors_to_ignore = 2;
+        return true;
+    }
+
     const Uint64 performance_counter = SDL_GetPerformanceCounter();
     const Uint64 delta_performance_counter = performance_counter - context->last_performance_counter;
     context->delta_time = performance_counter_to_double(context, delta_performance_counter);
@@ -163,6 +191,12 @@ PD_API bool pd_render(pd_context_t* context) {
 
     error:
     SDL_SubmitGPUCommandBuffer(command_buffer);
+    SDL_Log("error!! %s", pd_get_last_error(context));
+    SDL_Log("error left %d", errors_to_ignore);
+    if (errors_to_ignore) {
+        errors_to_ignore--;
+        return true;
+    }
     return false;
 }
 
