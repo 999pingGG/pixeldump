@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#define PD_BACKGROUND_DELAY 100
+
 typedef struct pd_context_t {
     SDL_FColor clear_color;
     SDL_GPUDevice* device;
@@ -12,14 +14,48 @@ typedef struct pd_context_t {
     char* last_error;
 } pd_context_t;
 
+// Workaround for SDL issue where internal Vulkan calls that SDL_WaitAndAcquireGPUSwapchainTexture() make
+// when switching between apps or turning the screen off in Android fail.
+// Remove this workaround when and if that issue is fixed.
+#ifdef ANDROID
+#define PD_ERRORS_TO_IGNORE 3
+static int errors_to_ignore = PD_ERRORS_TO_IGNORE;
+#endif
+static bool foreground = true;
+
+static bool process_event(void* user_data, SDL_Event* event) {
+    (void)user_data;
+
+    switch (event->type) {
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        case SDL_EVENT_WINDOW_HIDDEN:
+        case SDL_EVENT_WINDOW_MINIMIZED:
+#ifdef ANDROID
+            errors_to_ignore = PD_ERRORS_TO_IGNORE;
+#endif
+            foreground = false;
+            break;
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+        case SDL_EVENT_WINDOW_SHOWN:
+        case SDL_EVENT_WINDOW_MAXIMIZED:
+        case SDL_EVENT_WINDOW_RESTORED:
+            foreground = true;
+            break;
+        case SDL_EVENT_TERMINATING:
+            foreground = false;
+            break;
+        default:
+            break;
+    }
+
+    return true;
+}
+
 PD_API pd_context_t* pd_init(const pd_config_t* config) {
     SDL_PropertiesID props = 0;
 
     pd_context_t* context = PD_CALLOC(1, sizeof(*context));
 
-    SDL_SetHint(
-        SDL_HINT_ANDROID_ALLOW_RECREATE_ACTIVITY,
-        "1");
     PD_CHECKED_SDL_CALL(SDL_InitSubSystem, PD_SDL_SUBSYSTEMS);
 
     props = SDL_CreateProperties();
@@ -79,6 +115,8 @@ PD_API pd_context_t* pd_init(const pd_config_t* config) {
     context->fractional_performance_counter_to_double = 1.0 / (double)context->performance_counter_frequency;
     context->initial_performance_counter = context->last_performance_counter = SDL_GetPerformanceCounter();
 
+    SDL_AddEventWatch(process_event, NULL);
+
     return context;
 
     error:
@@ -129,6 +167,14 @@ PD_API void pd_set_clear_color(pd_context_t* context, const vkm_vec4* color) {
 PD_API bool pd_render(pd_context_t* context) {
     SDL_GPUCommandBuffer* command_buffer = NULL;
 
+    if (!foreground) {
+#ifdef ANDROID
+        errors_to_ignore = PD_ERRORS_TO_IGNORE;
+#else
+        SDL_Delay(PD_BACKGROUND_DELAY);
+#endif
+    }
+
     const Uint64 performance_counter = SDL_GetPerformanceCounter();
     const Uint64 delta_performance_counter = performance_counter - context->last_performance_counter;
     context->delta_time = performance_counter_to_double(context, delta_performance_counter);
@@ -163,6 +209,12 @@ PD_API bool pd_render(pd_context_t* context) {
 
     error:
     SDL_SubmitGPUCommandBuffer(command_buffer);
+#ifdef ANDROID
+    if (errors_to_ignore) {
+        errors_to_ignore--;
+        return true;
+    }
+#endif
     return false;
 }
 

@@ -15,3 +15,6 @@
 local.properties
 
 *.log
+/.idea/deploymentTargetSelector.xml
+/.idea/misc.xml
+/.idea/deviceManager.xml
