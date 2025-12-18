@@ -19,11 +19,11 @@ typedef struct pd_context_t {
 // Remove this workaround when and if that issue is fixed.
 #ifdef ANDROID
 #define PD_ERRORS_TO_IGNORE 3
-static int errors_to_ignore = PD_ERRORS_TO_IGNORE;
+static int pd__errors_to_ignore = PD_ERRORS_TO_IGNORE;
 #endif
-static bool foreground = true;
+static bool pd__foreground = true;
 
-static bool process_event(void* user_data, SDL_Event* event) {
+static bool pd__process_event(void* user_data, SDL_Event* event) {
     (void)user_data;
 
     switch (event->type) {
@@ -31,18 +31,18 @@ static bool process_event(void* user_data, SDL_Event* event) {
         case SDL_EVENT_WINDOW_HIDDEN:
         case SDL_EVENT_WINDOW_MINIMIZED:
 #ifdef ANDROID
-            errors_to_ignore = PD_ERRORS_TO_IGNORE;
+            pd__errors_to_ignore = PD_ERRORS_TO_IGNORE;
 #endif
-            foreground = false;
+            pd__foreground = false;
             break;
         case SDL_EVENT_DID_ENTER_FOREGROUND:
         case SDL_EVENT_WINDOW_SHOWN:
         case SDL_EVENT_WINDOW_MAXIMIZED:
         case SDL_EVENT_WINDOW_RESTORED:
-            foreground = true;
+            pd__foreground = true;
             break;
         case SDL_EVENT_TERMINATING:
-            foreground = false;
+            pd__foreground = false;
             break;
         default:
             break;
@@ -61,13 +61,13 @@ PD_API pd_context_t* pd_init(const pd_config_t* config) {
     props = SDL_CreateProperties();
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(
-        props,
-        SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN,
-        (config->flags & PD_CONFIG_FLAG_DEBUG) > 0);
+            props,
+            SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN,
+            (config->flags & PD_CONFIG_FLAG_DEBUG) > 0);
     SDL_SetBooleanProperty(
-        props,
-        SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN,
-        (config->flags & PD_CONFIG_FLAG_PREFER_LOW_POWER) > 0);
+            props,
+            SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN,
+            (config->flags & PD_CONFIG_FLAG_PREFER_LOW_POWER) > 0);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_D3D12_ALLOW_FEWER_RESOURCE_SLOTS_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
@@ -88,12 +88,12 @@ PD_API pd_context_t* pd_init(const pd_config_t* config) {
 #endif
 
     PD_CHECKED_SDL_ASSIGNMENT(
-        context->window,
-        SDL_CreateWindow,
-        config->window_title,
-        config->window_width,
-        config->window_height,
-        flags);
+            context->window,
+            SDL_CreateWindow,
+            config->window_title,
+            config->window_width,
+            config->window_height,
+            flags);
     // get the actual window dimensions
     int width, height;
     SDL_GetWindowSize(context->window, &width, &height);
@@ -101,21 +101,21 @@ PD_API pd_context_t* pd_init(const pd_config_t* config) {
 
     PD_CHECKED_SDL_CALL(SDL_ClaimWindowForGPUDevice, context->device, context->window);
     SDL_SetGPUSwapchainParameters(
-        context->device,
-        context->window,
-        SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+            context->device,
+            context->window,
+            SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
 #ifdef ANDROID
-        // force vsync on Android due to power/thermal constraints
-        SDL_GPU_PRESENTMODE_VSYNC);
+            // force vsync on Android due to power/thermal constraints
+            SDL_GPU_PRESENTMODE_VSYNC);
 #else
-        config->present_mode);
+            config->present_mode);
 #endif
 
     context->performance_counter_frequency = SDL_GetPerformanceFrequency();
     context->fractional_performance_counter_to_double = 1.0 / (double)context->performance_counter_frequency;
     context->initial_performance_counter = context->last_performance_counter = SDL_GetPerformanceCounter();
 
-    SDL_AddEventWatch(process_event, NULL);
+    SDL_AddEventWatch(pd__process_event, NULL);
 
     return context;
 
@@ -137,7 +137,7 @@ PD_API const char* pd_get_last_error(const pd_context_t* context) {
     return context->last_error;
 }
 
-static double performance_counter_to_double(const pd_context_t* context, const uint64_t performance_counter) {
+static double pd__performance_counter_to_double(const pd_context_t* context, const uint64_t performance_counter) {
     const uint64_t seconds = performance_counter / context->performance_counter_frequency;
     const uint64_t remainder = performance_counter % context->performance_counter_frequency;
 
@@ -149,7 +149,9 @@ PD_API double pd_get_delta_time(const pd_context_t* context) {
 }
 
 PD_API double pd_get_time(const pd_context_t* context) {
-    return performance_counter_to_double(context, SDL_GetPerformanceCounter() - context->initial_performance_counter);
+    return pd__performance_counter_to_double(
+            context,
+            SDL_GetPerformanceCounter() - context->initial_performance_counter);
 }
 
 PD_API uint64_t pd_get_current_frame(const pd_context_t* context) {
@@ -167,9 +169,9 @@ PD_API void pd_set_clear_color(pd_context_t* context, const vkm_vec4* color) {
 PD_API bool pd_render(pd_context_t* context) {
     SDL_GPUCommandBuffer* command_buffer = NULL;
 
-    if (!foreground) {
+    if (!pd__foreground) {
 #ifdef ANDROID
-        errors_to_ignore = PD_ERRORS_TO_IGNORE;
+        pd__errors_to_ignore = PD_ERRORS_TO_IGNORE;
 #else
         SDL_Delay(PD_BACKGROUND_DELAY);
 #endif
@@ -177,30 +179,30 @@ PD_API bool pd_render(pd_context_t* context) {
 
     const Uint64 performance_counter = SDL_GetPerformanceCounter();
     const Uint64 delta_performance_counter = performance_counter - context->last_performance_counter;
-    context->delta_time = performance_counter_to_double(context, delta_performance_counter);
+    context->delta_time = pd__performance_counter_to_double(context, delta_performance_counter);
     context->last_performance_counter = performance_counter;
 
     PD_CHECKED_SDL_ASSIGNMENT(command_buffer, SDL_AcquireGPUCommandBuffer, context->device);
 
     SDL_GPUTexture* swapchain_texture;
     PD_CHECKED_SDL_CALL(
-        SDL_WaitAndAcquireGPUSwapchainTexture,
-        command_buffer,
-        context->window,
-        &swapchain_texture,
-        NULL,
-        NULL);
+            SDL_WaitAndAcquireGPUSwapchainTexture,
+            command_buffer,
+            context->window,
+            &swapchain_texture,
+            NULL,
+            NULL);
     if (swapchain_texture) {
         SDL_GPURenderPass* render_pass = SDL_BeginGPURenderPass(
-            command_buffer,
-            &(SDL_GPUColorTargetInfo){
-                .texture = swapchain_texture,
-                .clear_color = context->clear_color,
-                .load_op = SDL_GPU_LOADOP_CLEAR,
-                .store_op = SDL_GPU_STOREOP_STORE,
-            },
-            1,
-            NULL);
+                command_buffer,
+                &(SDL_GPUColorTargetInfo){
+                    .texture = swapchain_texture,
+                    .clear_color = context->clear_color,
+                    .load_op = SDL_GPU_LOADOP_CLEAR,
+                    .store_op = SDL_GPU_STOREOP_STORE,
+                },
+                1,
+                NULL);
         SDL_EndGPURenderPass(render_pass);
     }
 
@@ -210,8 +212,8 @@ PD_API bool pd_render(pd_context_t* context) {
     error:
     SDL_SubmitGPUCommandBuffer(command_buffer);
 #ifdef ANDROID
-    if (errors_to_ignore) {
-        errors_to_ignore--;
+    if (pd__errors_to_ignore) {
+        pd__errors_to_ignore--;
         return true;
     }
 #endif

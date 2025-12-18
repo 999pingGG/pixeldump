@@ -6,10 +6,10 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 set(TESTS_SOURCES
-    include/pixeldump.h
-    libs/cvkm/cvkm.h
-	src/pixeldump.c
-    src/tests.c)
+        include/pixeldump.h
+        libs/cvkm/cvkm.h
+        src/pixeldump.c
+        src/tests.c)
 
 if(ANDROID)
     add_library(tests SHARED ${TESTS_SOURCES})

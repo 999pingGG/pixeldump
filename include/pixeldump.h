@@ -62,10 +62,14 @@ typedef struct pd_config_t {
     pd_config_flags_t flags;
 } pd_config_t;
 
+#define PD_SET_ERROR(error) do { \
+    PD_FREE(context->last_error); \
+    context->last_error = PD_STRDUP(error); \
+} while (false)
+
 #define PD_CHECKED_SDL_CALL(function, ...) do { \
     if (!function(__VA_ARGS__)) { \
-        PD_FREE(context->last_error); \
-        context->last_error = PD_STRDUP(SDL_GetError()); \
+        PD_SET_ERROR(SDL_GetError()); \
         goto error; \
     } \
 } while (false)
